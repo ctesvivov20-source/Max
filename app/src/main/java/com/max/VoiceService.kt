@@ -14,7 +14,7 @@ import androidx.core.app.NotificationCompat
 import java.util.Locale
 
 class VoiceService : Service() {
-    private lateinit var speechRecognizer: SpeechRecognizer
+    private var speechRecognizer: SpeechRecognizer? = null
     private var isListening = false
     private val CHANNEL_ID = "max_channel"
     private val NOTIFICATION_ID = 1
@@ -25,7 +25,9 @@ class VoiceService : Service() {
         super.onCreate()
         createNotificationChannel()
         startForeground(NOTIFICATION_ID, buildNotification())
-        setupSpeechRecognizer()
+        prepareRecognizerIntent()
+        // সার্ভিস চালু হওয়ার ১ সেকেন্ড পর মাইক চালু হবে
+        handler.postDelayed({ startListening() }, 1000)
     }
 
     private fun createNotificationChannel() {
@@ -56,65 +58,72 @@ class VoiceService : Service() {
         return START_STICKY
     }
 
-    private fun setupSpeechRecognizer() {
-        speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this)
+    private fun prepareRecognizerIntent() {
         recognizerIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-US")
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true) // আংশিক কথা শুনলেও কাজ করবে
         }
-
-        val listener = object : RecognitionListener {
-            override fun onResults(results: Bundle?) {
-                val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                if (!matches.isNullOrEmpty()) {
-                    val text = matches[0].lowercase(Locale.getDefault())
-                    // "Max" শব্দটি বললেই কমান্ড ধরবে
-                    if (text.contains("max")) {
-                        val command = text.substringAfter("max").trim()
-                        if (command.isNotEmpty()) {
-                            val broadcast = Intent("MAX_COMMAND")
-                            broadcast.putExtra("command", command)
-                            sendBroadcast(broadcast)
-                        }
-                    }
-                }
-                isListening = false
-                scheduleRestart()
-            }
-            
-            override fun onError(error: Int) { 
-                isListening = false
-                scheduleRestart() // এরর খেলেও ১ সেকেন্ড পর আবার শোনার চেষ্টা করবে
-            }
-            
-            override fun onReadyForSpeech(params: Bundle?) { isListening = true }
-            override fun onBeginningOfSpeech() {}
-            override fun onRmsChanged(rmsdB: Float) {}
-            override fun onBufferReceived(buffer: ByteArray?) {}
-            override fun onEndOfSpeech() { isListening = false }
-            override fun onPartialResults(partialResults: Bundle?) {}
-            override fun onEvent(eventType: Int, params: Bundle?) {}
-        }
-        speechRecognizer.setRecognitionListener(listener)
-        startListening()
     }
 
     private fun startListening() {
+        // প্রতিবার নতুন করে Recognizer তৈরি করা হবে, যাতে "Busy" এরর না আসে
+        if (speechRecognizer != null) {
+            speechRecognizer?.destroy()
+        }
+
+        speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this).apply {
+            setRecognitionListener(object : RecognitionListener {
+                override fun onResults(results: Bundle?) {
+                    val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    if (!matches.isNullOrEmpty()) {
+                        handleCommand(matches[0].lowercase(Locale.getDefault()))
+                    }
+                    isListening = false
+                    scheduleRestart()
+                }
+
+                override fun onError(error: Int) {
+                    isListening = false
+                    scheduleRestart() // এরর খেলেও আবার চালু হবে
+                }
+
+                override fun onReadyForSpeech(params: Bundle?) { isListening = true }
+                override fun onBeginningOfSpeech() {}
+                override fun onRmsChanged(rmsdB: Float) {}
+                override fun onBufferReceived(buffer: ByteArray?) {}
+                override fun onEndOfSpeech() { isListening = false }
+                override fun onPartialResults(partialResults: Bundle?) {}
+                override fun onEvent(eventType: Int, params: Bundle?) {}
+            })
+        }
+
         if (!isListening) {
             isListening = true
-            speechRecognizer.startListening(recognizerIntent)
+            speechRecognizer?.startListening(recognizerIntent)
+        }
+    }
+
+    private fun handleCommand(text: String) {
+        // কমান্ডের ভেতরে "max" শব্দটি আছে কি না চেক করা
+        if (text.contains("max")) {
+            val command = text.substringAfter("max").trim()
+            if (command.isNotEmpty()) {
+                val broadcast = Intent("MAX_COMMAND")
+                broadcast.putExtra("command", command)
+                sendBroadcast(broadcast)
+            }
         }
     }
 
     private fun scheduleRestart() {
         // ১ সেকেন্ড (১০০০ মিলি সেকেন্ড) অপেক্ষা করে আবার মাইক অন করবে
-        handler.postDelayed({ startListening() }, 1000) 
+        handler.postDelayed({ startListening() }, 1000)
     }
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
-        speechRecognizer.destroy()
+        speechRecognizer?.destroy()
         super.onDestroy()
     }
     override fun onBind(intent: Intent?): IBinder? = null
