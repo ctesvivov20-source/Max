@@ -21,7 +21,6 @@ import android.view.KeyEvent
 import android.widget.Button
 import android.widget.Switch
 import android.widget.TextView
-import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import java.util.Locale
@@ -46,13 +45,11 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         askForBatteryOptimization()
         setupSpeechRecognizer()
         
-        // আগের স্টেট চেক করা
         val prefs = getSharedPreferences("MaxPrefs", Context.MODE_PRIVATE)
         val isAlwaysListening = prefs.getBoolean("always_listen", false)
         switchAlwaysListen.isChecked = isAlwaysListening
         if (isAlwaysListening) tvStatus.text = "Always Listening Active. Say 'Max'..."
 
-        // সুইচ চেঞ্জ হলে সার্ভিস চালু/বন্ধ করা এবং স্টেট সেভ করা
         switchAlwaysListen.setOnCheckedChangeListener { _, isChecked ->
             prefs.edit().putBoolean("always_listen", isChecked).apply()
             val intent = Intent(this, VoiceService::class.java)
@@ -100,7 +97,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                 if (!matches.isNullOrEmpty()) {
                     tvStatus.text = "You: ${matches[0]}"
-                    processCommand(matches[0].lowercase(Locale.getDefault()))
+                    processCommand(cleanCommand(matches[0]))
                 }
             }
             override fun onError(error: Int) { tvStatus.text = "Try again." }
@@ -112,6 +109,13 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             override fun onPartialResults(partialResults: Bundle?) {}
             override fun onEvent(eventType: Int, params: Bundle?) {}
         })
+    }
+
+    private fun cleanCommand(rawCmd: String): String {
+        return rawCmd.lowercase(Locale.getDefault())
+            .replace(Regex("[^a-z0-9\\s]"), "") 
+            .replace("\\s+".toRegex(), " ") 
+            .trim()
     }
 
     private fun startManualListening() {
@@ -126,33 +130,51 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     private fun processCommand(cmd: String) {
         when {
-            cmd.contains("flashlight on") -> { toggleFlashlight(true); speak("Flashlight on") }
-            cmd.contains("flashlight off") -> { toggleFlashlight(false); speak("Flashlight off") }
+            cmd.contains("flashlight on") || cmd.contains("flash light on") || cmd.contains("torch on") -> {
+                toggleFlashlight(true); speak("Flashlight on")
+            }
+            cmd.contains("flashlight off") || cmd.contains("flash light off") || cmd.contains("torch off") -> {
+                toggleFlashlight(false); speak("Flashlight off")
+            }
             cmd.contains("battery") -> { getBattery() }
-            cmd.contains("volume up") -> { adjustVolume(true); speak("Volume up") }
-            cmd.contains("volume down") -> { adjustVolume(false); speak("Volume down") }
-            cmd.contains("go home") -> { MyAccessibilityService.instance?.goHome(); speak("Going home") }
-            cmd.contains("go back") -> { MyAccessibilityService.instance?.goBack(); speak("Going back") }
-            cmd.contains("lock screen") -> { MyAccessibilityService.instance?.lockScreen(); speak("Locking") }
-            cmd.contains("scroll up") || cmd.contains("previous") -> { MyAccessibilityService.instance?.scroll(false); speak("Scrolling up") }
-            cmd.contains("scroll down") || cmd.contains("next") -> { MyAccessibilityService.instance?.scroll(true); speak("Scrolling down") }
-            cmd.contains("play music") -> { sendMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY); speak("Playing") }
-            cmd.contains("pause music") -> { sendMediaKey(KeyEvent.KEYCODE_MEDIA_PAUSE); speak("Paused") }
+            cmd.contains("volume up") || cmd.contains("increase volume") -> { adjustVolume(true); speak("Volume up") }
+            cmd.contains("volume down") || cmd.contains("decrease volume") -> { adjustVolume(false); speak("Volume down") }
+            
+            cmd.contains("go home") || cmd.contains("home screen") -> { checkAccessibility { MyAccessibilityService.instance?.goHome(); speak("Going home") } }
+            cmd.contains("go back") -> { checkAccessibility { MyAccessibilityService.instance?.goBack(); speak("Going back") } }
+            cmd.contains("lock screen") || cmd.contains("lock phone") -> { checkAccessibility { MyAccessibilityService.instance?.lockScreen(); speak("Locking") } }
+            cmd.contains("scroll up") || cmd.contains("previous") -> { checkAccessibility { MyAccessibilityService.instance?.scroll(false); speak("Scrolling up") } }
+            cmd.contains("scroll down") || cmd.contains("next") -> { checkAccessibility { MyAccessibilityService.instance?.scroll(true); speak("Scrolling down") } }
+            
+            cmd.contains("play music") || cmd.contains("play song") -> { sendMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY); speak("Playing") }
+            cmd.contains("pause music") || cmd.contains("pause song") -> { sendMediaKey(KeyEvent.KEYCODE_MEDIA_PAUSE); speak("Paused") }
             cmd.contains("next song") -> { sendMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT); speak("Next song") }
+            
             cmd.contains("open settings") -> { startActivity(Intent(Settings.ACTION_SETTINGS)); speak("Opening settings") }
             cmd.startsWith("open ") -> { openAppByName(cmd.replace("open ", "").trim()) }
-            cmd.contains("set alarm") -> { setAlarm(cmd) }
+            
+            cmd.contains("alarm") -> { setAlarm(cmd) }
             else -> speak("Sorry, I didn't understand.")
         }
     }
 
+    private fun checkAccessibility(action: () -> Unit) {
+        if (MyAccessibilityService.instance != null) {
+            action()
+        } else {
+            speak("Please enable screen control first.")
+        }
+    }
+
     private fun setAlarm(cmd: String) {
-        val regex = Regex("(\\d{1,2})[:\\s]?(\\d{2})?\\s*(am|pm)?")
+        val regex = Regex("(\\d{1,2})[:\\s]?(\\d{2})?\\s*(am|pm)")
         val match = regex.find(cmd)
+        
         if (match != null) {
             var hour = match.groupValues[1].toIntOrNull() ?: 7
             var minute = match.groupValues[2].toIntOrNull() ?: 0
             val amPm = match.groupValues[3].lowercase()
+            
             if (amPm == "pm" && hour < 12) hour += 12
             if (amPm == "am" && hour == 12) hour = 0
 
@@ -162,9 +184,15 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 putExtra(AlarmClock.EXTRA_MESSAGE, "Max Voice Alarm")
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            try { startActivity(intent); speak("Setting alarm for $hour:$minute") } 
-            catch (e: Exception) { speak("Cannot set alarm.") }
-        } else { speak("Please say the time.") }
+            try {
+                startActivity(intent)
+                speak("Setting alarm for $hour $minute")
+            } catch (e: Exception) {
+                speak("Cannot set alarm.")
+            }
+        } else {
+            speak("Please say the time clearly.")
+        }
     }
 
     private fun openAppByName(appName: String) {
