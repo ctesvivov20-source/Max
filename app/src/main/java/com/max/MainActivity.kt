@@ -29,9 +29,11 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     private lateinit var tvStatus: TextView
     private lateinit var switchAlwaysListen: Switch
+    private lateinit var cyberpunkMicView: CyberpunkMicView
     private lateinit var speechRecognizer: SpeechRecognizer
     private lateinit var tts: TextToSpeech
     private lateinit var commandReceiver: BroadcastReceiver
+    private lateinit var micStateReceiver: BroadcastReceiver
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -39,6 +41,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
         tvStatus = findViewById(R.id.tvStatus)
         switchAlwaysListen = findViewById(R.id.switchAlwaysListen)
+        cyberpunkMicView = findViewById(R.id.cyberpunkMicView)
         tts = TextToSpeech(this, this)
 
         requestPermissions()
@@ -48,28 +51,49 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         val prefs = getSharedPreferences("MaxPrefs", Context.MODE_PRIVATE)
         val isAlwaysListening = prefs.getBoolean("always_listen", false)
         switchAlwaysListen.isChecked = isAlwaysListening
-        if (isAlwaysListening) tvStatus.text = "Always Listening Active. Say 'Max'..."
+        if (isAlwaysListening) {
+            tvStatus.text = "LISTENING..."
+            tvStatus.setTextColor(0xFF00FF41.toInt()) // Green
+        }
 
         switchAlwaysListen.setOnCheckedChangeListener { _, isChecked ->
             prefs.edit().putBoolean("always_listen", isChecked).apply()
             val intent = Intent(this, VoiceService::class.java)
             if (isChecked) {
                 startForegroundService(intent)
-                tvStatus.text = "Always Listening Active. Say 'Max'..."
+                tvStatus.text = "LISTENING..."
+                tvStatus.setTextColor(0xFF00FF41.toInt())
             } else {
                 stopService(intent)
-                tvStatus.text = "Status: Idle"
+                tvStatus.text = "SYSTEM OFFLINE"
+                tvStatus.setTextColor(0xFFFF003C.toInt()) // Red
+                cyberpunkMicView.setListening(false)
             }
         }
 
-        findViewById<Button>(R.id.btnSpeak).setOnClickListener { startManualListening() }
         findViewById<Button>(R.id.btnSettings).setOnClickListener {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
         
+        // কমান্ড রিসিভার
         commandReceiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
                 intent?.getStringExtra("command")?.let { processCommand(it) }
+            }
+        }
+
+        // মাইক অন/অফ স্টেট রিসিভার (UI অ্যানিমেশনের জন্য)
+        micStateReceiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                val isOn = intent?.getBooleanExtra("is_on", false) ?: false
+                cyberpunkMicView.setListening(isOn)
+                if (isOn) {
+                    tvStatus.text = "LISTENING..."
+                    tvStatus.setTextColor(0xFF00FF41.toInt())
+                } else {
+                    tvStatus.text = "PROCESSING..."
+                    tvStatus.setTextColor(0xFFFF003C.toInt())
+                }
             }
         }
     }
@@ -116,16 +140,6 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             .replace(Regex("[^a-z0-9\\s]"), "") 
             .replace("\\s+".toRegex(), " ") 
             .trim()
-    }
-
-    private fun startManualListening() {
-        if (ActivityCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-US")
-            }
-            speechRecognizer.startListening(intent)
-        }
     }
 
     private fun processCommand(cmd: String) {
@@ -241,14 +255,19 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         super.onResume()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             registerReceiver(commandReceiver, IntentFilter("MAX_COMMAND"), Context.RECEIVER_NOT_EXPORTED)
+            registerReceiver(micStateReceiver, IntentFilter("MAX_MIC_STATE"), Context.RECEIVER_NOT_EXPORTED)
         } else {
             registerReceiver(commandReceiver, IntentFilter("MAX_COMMAND"))
+            registerReceiver(micStateReceiver, IntentFilter("MAX_MIC_STATE"))
         }
     }
 
     override fun onPause() {
         super.onPause()
-        try { unregisterReceiver(commandReceiver) } catch (e: Exception) {}
+        try { 
+            unregisterReceiver(commandReceiver) 
+            unregisterReceiver(micStateReceiver)
+        } catch (e: Exception) {}
     }
 
     override fun onDestroy() {
