@@ -22,7 +22,7 @@
 
     <application
         android:allowBackup="true"
-        android:label="Max"
+        android:label="@string/app_name"
         android:theme="@style/Theme.AppCompat.NoActionBar">
         
         <activity android:name=".MainActivity" android:exported="true">
@@ -49,7 +49,6 @@
             android:foregroundServiceType="microphone"
             android:exported="false" />
 
-        <!-- ফোন চালু হলেই সার্ভিস চালু করার রিসিভার -->
         <receiver android:name=".BootReceiver" android:enabled="true" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
