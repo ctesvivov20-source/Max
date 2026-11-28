@@ -10,46 +10,65 @@
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="MAX"
-        android:textColor="#6C63FF"
-        android:textSize="40sp"
-        android:textStyle="bold" />
+        android:text="M A X"
+        android:textColor="#00FF41"
+        android:textSize="44sp"
+        android:textStyle="bold"
+        android:letterSpacing="0.2"
+        android:shadowColor="#00FF41"
+        android:shadowDx="0"
+        android:shadowDy="0"
+        android:shadowRadius="15" />
 
+    <!-- Listening / Status Text -->
     <TextView
         android:id="@+id/tvStatus"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="20dp"
-        android:text="Status: Idle"
-        android:textColor="#AAAAAA"
-        android:textSize="18sp"
-        android:gravity="center" />
+        android:layout_marginTop="15dp"
+        android:text="SYSTEM OFFLINE"
+        android:textColor="#FF003C"
+        android:textSize="16sp"
+        android:textStyle="bold"
+        android:letterSpacing="0.1" />
+
+    <!-- কাস্টম সাইবারপাংক মাইক অ্যানিমেশন -->
+    <FrameLayout
+        android:id="@+id/micContainer"
+        android:layout_width="220dp"
+        android:layout_height="220dp"
+        android:layout_marginTop="40dp">
+
+        <com.max.CyberpunkMicView
+            android:id="@+id/cyberpunkMicView"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:text="🎤"
+            android:textSize="60sp" />
+    </FrameLayout>
 
     <Switch
         android:id="@+id/switchAlwaysListen"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="30dp"
+        android:layout_marginTop="40dp"
         android:text="Always Listen (Say 'Max')"
-        android:textColor="#FFFFFF"
-        android:textSize="18sp" />
-
-    <Button
-        android:id="@+id/btnSpeak"
-        android:layout_width="120dp"
-        android:layout_height="120dp"
-        android:layout_marginTop="20dp"
-        android:backgroundTint="#6C63FF"
-        android:text="🎤"
-        android:textSize="40sp" />
+        android:textColor="#00FF41"
+        android:textSize="16sp" />
 
     <Button
         android:id="@+id/btnSettings"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="30dp"
-        android:text="Enable Screen Control"
-        android:backgroundTint="#333333"
-        android:textColor="#FFFFFF" />
+        android:layout_marginTop="20dp"
+        android:text="ENABLE SCREEN CONTROL"
+        android:backgroundTint="#1A1A1A"
+        android:textColor="#00FF41"
+        android:textStyle="bold" />
 
 </LinearLayout>
