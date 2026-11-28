@@ -7,12 +7,17 @@ import android.view.accessibility.AccessibilityEvent
 
 class MyAccessibilityService : AccessibilityService() {
     companion object { var instance: MyAccessibilityService? = null }
+    
     override fun onServiceConnected() { instance = this }
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
     override fun onInterrupt() {}
+    
     fun goHome() { performGlobalAction(GLOBAL_ACTION_HOME) }
     fun goBack() { performGlobalAction(GLOBAL_ACTION_BACK) }
-    fun lockScreen() { performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN) }
+    fun lockScreen() { 
+        performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN) 
+    }
+    
     fun scroll(isScrollDown: Boolean) {
         val dm = resources.displayMetrics
         val x = dm.widthPixels / 2f
