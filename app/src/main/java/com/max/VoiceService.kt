@@ -8,6 +8,7 @@ import androidx.core.app.NotificationCompat
 import org.vosk.Model
 import org.vosk.Recognizer
 import org.vosk.android.SpeechService
+import org.vosk.android.RecognitionListener
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
@@ -134,29 +135,51 @@ class VoiceService : Service() {
         
         updateNotification("Listening for 'Max'...")
 
-        speechService?.startListening { result ->
-            val json = JSONObject(result)
-            
-            if (json.has("partial")) {
-                val text = json.getString("partial").lowercase(Locale.getDefault())
-                if (text.contains("max")) {
-                    sendMicState(true)
+        // Vosk-এর জন্য সঠিক লিসেনার অবজেক্ট তৈরি করা হলো
+        val listener = object : RecognitionListener {
+            override fun onPartialResult(hypothesis: String?) {
+                if (hypothesis == null) return
+                val json = JSONObject(hypothesis)
+                if (json.has("partial")) {
+                    val text = json.getString("partial").lowercase(Locale.getDefault())
+                    if (text.contains("max")) {
+                        sendMicState(true)
+                    }
                 }
             }
-            
-            if (json.has("text")) {
-                val text = json.getString("text").lowercase(Locale.getDefault())
-                if (text.contains("max")) {
-                    val command = text.substringAfter("max").trim()
-                    if (command.isNotEmpty()) {
-                        val broadcast = Intent("MAX_COMMAND")
-                        broadcast.putExtra("command", command)
-                        sendBroadcast(broadcast)
+
+            override fun onResult(hypothesis: String?) {
+                if (hypothesis == null) return
+                val json = JSONObject(hypothesis)
+                if (json.has("text")) {
+                    val text = json.getString("text").lowercase(Locale.getDefault())
+                    if (text.contains("max")) {
+                        val command = text.substringAfter("max").trim()
+                        if (command.isNotEmpty()) {
+                            val broadcast = Intent("MAX_COMMAND")
+                            broadcast.putExtra("command", command)
+                            sendBroadcast(broadcast)
+                        }
                     }
                 }
                 sendMicState(false)
             }
+
+            override fun onFinalResult(hypothesis: String?) {
+                // আমরা onResult ব্যবহার করছি, তাই এটি খালি রাখা হলো
+            }
+
+            override fun onError(exception: Exception?) {
+                exception?.printStackTrace()
+                sendMicState(false)
+            }
+
+            override fun onTimeout() {
+                sendMicState(false)
+            }
         }
+
+        speechService?.startListening(listener)
         sendMicState(true)
     }
 
