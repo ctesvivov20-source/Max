@@ -14,8 +14,6 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.AlarmClock
 import android.provider.Settings
-import android.speech.RecognizerIntent
-import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.view.KeyEvent
 import android.widget.Button
@@ -28,32 +26,33 @@ import java.util.Locale
 class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     private lateinit var tvStatus: TextView
+    private lateinit var tvHeard: TextView
     private lateinit var switchAlwaysListen: Switch
     private lateinit var cyberpunkMicView: CyberpunkMicView
-    private lateinit var speechRecognizer: SpeechRecognizer
     private lateinit var tts: TextToSpeech
     private lateinit var commandReceiver: BroadcastReceiver
     private lateinit var micStateReceiver: BroadcastReceiver
+    private lateinit var heardTextReceiver: BroadcastReceiver
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
         tvStatus = findViewById(R.id.tvStatus)
+        tvHeard = findViewById(R.id.tvHeard)
         switchAlwaysListen = findViewById(R.id.switchAlwaysListen)
         cyberpunkMicView = findViewById(R.id.cyberpunkMicView)
         tts = TextToSpeech(this, this)
 
         requestPermissions()
         askForBatteryOptimization()
-        setupSpeechRecognizer()
         
         val prefs = getSharedPreferences("MaxPrefs", Context.MODE_PRIVATE)
         val isAlwaysListening = prefs.getBoolean("always_listen", false)
         switchAlwaysListen.isChecked = isAlwaysListening
         if (isAlwaysListening) {
             tvStatus.text = "LISTENING..."
-            tvStatus.setTextColor(0xFF00FF41.toInt()) // Green
+            tvStatus.setTextColor(0xFF00FF41.toInt())
         }
 
         switchAlwaysListen.setOnCheckedChangeListener { _, isChecked ->
@@ -61,13 +60,14 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             val intent = Intent(this, VoiceService::class.java)
             if (isChecked) {
                 startForegroundService(intent)
-                tvStatus.text = "LISTENING..."
+                tvStatus.text = "LOADING MODEL..."
                 tvStatus.setTextColor(0xFF00FF41.toInt())
             } else {
                 stopService(intent)
                 tvStatus.text = "SYSTEM OFFLINE"
-                tvStatus.setTextColor(0xFFFF003C.toInt()) // Red
+                tvStatus.setTextColor(0xFFFF003C.toInt())
                 cyberpunkMicView.setListening(false)
+                tvHeard.text = ""
             }
         }
 
@@ -75,14 +75,12 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
         
-        // কমান্ড রিসিভার
         commandReceiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
                 intent?.getStringExtra("command")?.let { processCommand(it) }
             }
         }
 
-        // মাইক অন/অফ স্টেট রিসিভার (UI অ্যানিমেশনের জন্য)
         micStateReceiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
                 val isOn = intent?.getBooleanExtra("is_on", false) ?: false
@@ -94,6 +92,14 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     tvStatus.text = "PROCESSING..."
                     tvStatus.setTextColor(0xFFFF003C.toInt())
                 }
+            }
+        }
+
+        // Vosk যা শুনছে তা স্ক্রিনে দেখানোর রিসিভার
+        heardTextReceiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                val text = intent?.getStringExtra("text") ?: ""
+                tvHeard.text = "Heard: $text"
             }
         }
     }
@@ -114,43 +120,14 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         ActivityCompat.requestPermissions(this, permissions.toTypedArray(), 1)
     }
 
-    private fun setupSpeechRecognizer() {
-        speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this)
-        speechRecognizer.setRecognitionListener(object : android.speech.RecognitionListener {
-            override fun onResults(results: Bundle?) {
-                val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                if (!matches.isNullOrEmpty()) {
-                    tvStatus.text = "You: ${matches[0]}"
-                    processCommand(cleanCommand(matches[0]))
-                }
-            }
-            override fun onError(error: Int) { tvStatus.text = "Try again." }
-            override fun onReadyForSpeech(params: Bundle?) { tvStatus.text = "Listening..." }
-            override fun onBeginningOfSpeech() {}
-            override fun onRmsChanged(rmsdB: Float) {}
-            override fun onBufferReceived(buffer: ByteArray?) {}
-            override fun onEndOfSpeech() {}
-            override fun onPartialResults(partialResults: Bundle?) {}
-            override fun onEvent(eventType: Int, params: Bundle?) {}
-        })
-    }
-
-    private fun cleanCommand(rawCmd: String): String {
-        return rawCmd.lowercase(Locale.getDefault())
-            .replace(Regex("[^a-z0-9\\s]"), "") 
-            .replace("\\s+".toRegex(), " ") 
-            .trim()
-    }
-
     private fun processCommand(cmd: String) {
+        // Vosk মাঝে মাঝে 'flash light' লিখে, তাই স্মার্ট চেক
         when {
-            cmd.contains("flashlight on") || cmd.contains("flash light on") || cmd.contains("torch on") -> {
-                toggleFlashlight(true); speak("Flashlight on")
+            cmd.contains("flashlight") || cmd.contains("flash light") || cmd.contains("torch") -> {
+                if (cmd.contains("on")) { toggleFlashlight(true); speak("Flashlight on") }
+                else if (cmd.contains("off")) { toggleFlashlight(false); speak("Flashlight off") }
             }
-            cmd.contains("flashlight off") || cmd.contains("flash light off") || cmd.contains("torch off") -> {
-                toggleFlashlight(false); speak("Flashlight off")
-            }
-            cmd.contains("battery") -> { getBattery() }
+            cmd.contains("battery") || cmd.contains("charge") -> { getBattery() }
             cmd.contains("volume up") || cmd.contains("increase volume") -> { adjustVolume(true); speak("Volume up") }
             cmd.contains("volume down") || cmd.contains("decrease volume") -> { adjustVolume(false); speak("Volume down") }
             
@@ -162,12 +139,10 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             
             cmd.contains("play music") || cmd.contains("play song") -> { sendMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY); speak("Playing") }
             cmd.contains("pause music") || cmd.contains("pause song") -> { sendMediaKey(KeyEvent.KEYCODE_MEDIA_PAUSE); speak("Paused") }
-            cmd.contains("next song") -> { sendMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT); speak("Next song") }
             
             cmd.contains("open settings") -> { startActivity(Intent(Settings.ACTION_SETTINGS)); speak("Opening settings") }
             cmd.startsWith("open ") -> { openAppByName(cmd.replace("open ", "").trim()) }
             
-            cmd.contains("alarm") -> { setAlarm(cmd) }
             else -> speak("Sorry, I didn't understand.")
         }
     }
@@ -177,35 +152,6 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             action()
         } else {
             speak("Please enable screen control first.")
-        }
-    }
-
-    private fun setAlarm(cmd: String) {
-        val regex = Regex("(\\d{1,2})[:\\s]?(\\d{2})?\\s*(am|pm)")
-        val match = regex.find(cmd)
-        
-        if (match != null) {
-            var hour = match.groupValues[1].toIntOrNull() ?: 7
-            var minute = match.groupValues[2].toIntOrNull() ?: 0
-            val amPm = match.groupValues[3].lowercase()
-            
-            if (amPm == "pm" && hour < 12) hour += 12
-            if (amPm == "am" && hour == 12) hour = 0
-
-            val intent = Intent(AlarmClock.ACTION_SET_ALARM).apply {
-                putExtra(AlarmClock.EXTRA_HOUR, hour)
-                putExtra(AlarmClock.EXTRA_MINUTES, minute)
-                putExtra(AlarmClock.EXTRA_MESSAGE, "Max Voice Alarm")
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            try {
-                startActivity(intent)
-                speak("Setting alarm for $hour $minute")
-            } catch (e: Exception) {
-                speak("Cannot set alarm.")
-            }
-        } else {
-            speak("Please say the time clearly.")
         }
     }
 
@@ -256,9 +202,11 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             registerReceiver(commandReceiver, IntentFilter("MAX_COMMAND"), Context.RECEIVER_NOT_EXPORTED)
             registerReceiver(micStateReceiver, IntentFilter("MAX_MIC_STATE"), Context.RECEIVER_NOT_EXPORTED)
+            registerReceiver(heardTextReceiver, IntentFilter("MAX_HEARD_TEXT"), Context.RECEIVER_NOT_EXPORTED)
         } else {
             registerReceiver(commandReceiver, IntentFilter("MAX_COMMAND"))
             registerReceiver(micStateReceiver, IntentFilter("MAX_MIC_STATE"))
+            registerReceiver(heardTextReceiver, IntentFilter("MAX_HEARD_TEXT"))
         }
     }
 
@@ -267,11 +215,11 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         try { 
             unregisterReceiver(commandReceiver) 
             unregisterReceiver(micStateReceiver)
+            unregisterReceiver(heardTextReceiver)
         } catch (e: Exception) {}
     }
 
     override fun onDestroy() {
-        speechRecognizer.destroy()
         tts.shutdown()
         super.onDestroy()
     }
