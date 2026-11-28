@@ -32,7 +32,6 @@ class VoiceService : Service() {
     }
 
     private fun buildNotification(): Notification {
-        // ঘুমানোর আগে বন্ধ করার জন্য "Stop" বাটন
         val stopIntent = Intent(this, VoiceService::class.java).apply { action = "STOP_SERVICE" }
         val stopPendingIntent = PendingIntent.getService(this, 0, stopIntent, PendingIntent.FLAG_IMMUTABLE)
 
