@@ -4,7 +4,9 @@ import android.app.*
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -16,6 +18,8 @@ class VoiceService : Service() {
     private var isListening = false
     private val CHANNEL_ID = "max_channel"
     private val NOTIFICATION_ID = 1
+    private val handler = Handler(Looper.getMainLooper())
+    private lateinit var recognizerIntent: Intent
 
     override fun onCreate() {
         super.onCreate()
@@ -54,9 +58,10 @@ class VoiceService : Service() {
 
     private fun setupSpeechRecognizer() {
         speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this)
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+        recognizerIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-US")
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
         }
 
         val listener = object : RecognitionListener {
@@ -64,6 +69,7 @@ class VoiceService : Service() {
                 val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                 if (!matches.isNullOrEmpty()) {
                     val text = matches[0].lowercase(Locale.getDefault())
+                    // "Max" শব্দটি বললেই কমান্ড ধরবে
                     if (text.contains("max")) {
                         val command = text.substringAfter("max").trim()
                         if (command.isNotEmpty()) {
@@ -73,9 +79,15 @@ class VoiceService : Service() {
                         }
                     }
                 }
-                restartListening(intent)
+                isListening = false
+                scheduleRestart()
             }
-            override fun onError(error: Int) { restartListening(intent) }
+            
+            override fun onError(error: Int) { 
+                isListening = false
+                scheduleRestart() // এরর খেলেও ১ সেকেন্ড পর আবার শোনার চেষ্টা করবে
+            }
+            
             override fun onReadyForSpeech(params: Bundle?) { isListening = true }
             override fun onBeginningOfSpeech() {}
             override fun onRmsChanged(rmsdB: Float) {}
@@ -85,17 +97,23 @@ class VoiceService : Service() {
             override fun onEvent(eventType: Int, params: Bundle?) {}
         }
         speechRecognizer.setRecognitionListener(listener)
-        restartListening(intent)
+        startListening()
     }
 
-    private fun restartListening(intent: Intent) {
+    private fun startListening() {
         if (!isListening) {
             isListening = true
-            speechRecognizer.startListening(intent)
+            speechRecognizer.startListening(recognizerIntent)
         }
     }
 
+    private fun scheduleRestart() {
+        // ১ সেকেন্ড (১০০০ মিলি সেকেন্ড) অপেক্ষা করে আবার মাইক অন করবে
+        handler.postDelayed({ startListening() }, 1000) 
+    }
+
     override fun onDestroy() {
+        handler.removeCallbacksAndMessages(null)
         speechRecognizer.destroy()
         super.onDestroy()
     }
