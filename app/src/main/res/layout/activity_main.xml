@@ -20,7 +20,6 @@
         android:shadowDy="0"
         android:shadowRadius="15" />
 
-    <!-- Listening / Status Text -->
     <TextView
         android:id="@+id/tvStatus"
         android:layout_width="wrap_content"
@@ -32,12 +31,22 @@
         android:textStyle="bold"
         android:letterSpacing="0.1" />
 
-    <!-- কাস্টম সাইবারপাংক মাইক অ্যানিমেশন -->
+    <!-- Vosk যা শুনছে তা এখানে দেখাবে -->
+    <TextView
+        android:id="@+id/tvHeard"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:text=""
+        android:textColor="#AAAAAA"
+        android:textSize="14sp"
+        android:gravity="center" />
+
     <FrameLayout
         android:id="@+id/micContainer"
         android:layout_width="220dp"
         android:layout_height="220dp"
-        android:layout_marginTop="40dp">
+        android:layout_marginTop="20dp">
 
         <com.max.CyberpunkMicView
             android:id="@+id/cyberpunkMicView"
@@ -56,7 +65,7 @@
         android:id="@+id/switchAlwaysListen"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="40dp"
+        android:layout_marginTop="30dp"
         android:text="Always Listen (Say 'Max')"
         android:textColor="#00FF41"
         android:textSize="16sp" />
