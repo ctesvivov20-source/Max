@@ -26,8 +26,7 @@ class VoiceService : Service() {
         createNotificationChannel()
         startForeground(NOTIFICATION_ID, buildNotification())
         prepareRecognizerIntent()
-        // সার্ভিস চালু হওয়ার ১ সেকেন্ড পর মাইক চালু হবে
-        handler.postDelayed({ startListening() }, 1000)
+        handler.postDelayed({ startListening() }, 2000)
     }
 
     private fun createNotificationChannel() {
@@ -62,16 +61,14 @@ class VoiceService : Service() {
         recognizerIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-US")
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true) // আংশিক কথা শুনলেও কাজ করবে
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
         }
     }
 
     private fun startListening() {
-        // প্রতিবার নতুন করে Recognizer তৈরি করা হবে, যাতে "Busy" এরর না আসে
-        if (speechRecognizer != null) {
-            speechRecognizer?.destroy()
-        }
+        if (isListening) return
 
+        speechRecognizer?.destroy()
         speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this).apply {
             setRecognitionListener(object : RecognitionListener {
                 override fun onResults(results: Bundle?) {
@@ -80,32 +77,37 @@ class VoiceService : Service() {
                         handleCommand(matches[0].lowercase(Locale.getDefault()))
                     }
                     isListening = false
+                    sendMicState(false) // UI আপডেট: অফ
                     scheduleRestart()
                 }
 
                 override fun onError(error: Int) {
                     isListening = false
-                    scheduleRestart() // এরর খেলেও আবার চালু হবে
+                    sendMicState(false) // UI আপডেট: অফ
+                    scheduleRestart() 
                 }
 
-                override fun onReadyForSpeech(params: Bundle?) { isListening = true }
+                override fun onReadyForSpeech(params: Bundle?) { 
+                    isListening = true 
+                    sendMicState(true) // UI আপডেট: অন (অ্যানিমেশন শুরু)
+                }
                 override fun onBeginningOfSpeech() {}
                 override fun onRmsChanged(rmsdB: Float) {}
                 override fun onBufferReceived(buffer: ByteArray?) {}
-                override fun onEndOfSpeech() { isListening = false }
+                override fun onEndOfSpeech() { 
+                    isListening = false 
+                    sendMicState(false)
+                }
                 override fun onPartialResults(partialResults: Bundle?) {}
                 override fun onEvent(eventType: Int, params: Bundle?) {}
             })
         }
 
-        if (!isListening) {
-            isListening = true
-            speechRecognizer?.startListening(recognizerIntent)
-        }
+        isListening = true
+        speechRecognizer?.startListening(recognizerIntent)
     }
 
     private fun handleCommand(text: String) {
-        // কমান্ডের ভেতরে "max" শব্দটি আছে কি না চেক করা
         if (text.contains("max")) {
             val command = text.substringAfter("max").trim()
             if (command.isNotEmpty()) {
@@ -116,9 +118,14 @@ class VoiceService : Service() {
         }
     }
 
+    private fun sendMicState(isOn: Boolean) {
+        val intent = Intent("MAX_MIC_STATE")
+        intent.putExtra("is_on", isOn)
+        sendBroadcast(intent)
+    }
+
     private fun scheduleRestart() {
-        // ১ সেকেন্ড (১০০০ মিলি সেকেন্ড) অপেক্ষা করে আবার মাইক অন করবে
-        handler.postDelayed({ startListening() }, 1000)
+        handler.postDelayed({ startListening() }, 2000)
     }
 
     override fun onDestroy() {
