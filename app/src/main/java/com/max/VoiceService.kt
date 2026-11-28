@@ -21,8 +21,6 @@ class VoiceService : Service() {
     private var model: Model? = null
     private val CHANNEL_ID = "max_channel"
     private val NOTIFICATION_ID = 1
-    
-    // ভস্কের অফিসিয়াল ছোট মডেলের ডাইরেক্ট লিংক
     private val MODEL_URL = "https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip"
 
     override fun onCreate() {
@@ -30,7 +28,6 @@ class VoiceService : Service() {
         createNotificationChannel()
         startForeground(NOTIFICATION_ID, buildNotification("Initializing..."))
         
-        // ব্যাকগ্রাউন্ড থ্রেডে মডেল ডাউনলোড এবং লোড হবে
         Thread {
             prepareAndLoadModel()
         }.start()
@@ -72,32 +69,23 @@ class VoiceService : Service() {
     private fun prepareAndLoadModel() {
         val modelDir = File(filesDir, "vosk-model-small-en-us-0.15")
         
-        // মডেল ফোল্ডার না থাকলে ডাউনলোড করবে
         if (!modelDir.exists() || modelDir.list()?.isEmpty() == true) {
             try {
-                updateNotification("Downloading Model (41MB)... Please wait.")
+                updateNotification("Downloading Model (41MB)...")
                 val zipFile = File(filesDir, "model.zip")
-                
-                // ইন্টারনেট থেকে ফাইল ডাউনলোড
                 URL(MODEL_URL).openStream().use { input ->
-                    FileOutputStream(zipFile).use { output ->
-                        input.copyTo(output)
-                    }
+                    FileOutputStream(zipFile).use { output -> input.copyTo(output) }
                 }
-                
                 updateNotification("Extracting Model...")
                 unzip(zipFile, filesDir)
-                zipFile.delete() // আনজিপ শেষ, জিপ ডিলিট
-                
+                zipFile.delete()
             } catch (e: Exception) {
                 e.printStackTrace()
-                updateNotification("Download failed. Check internet.")
-                sendMicState(false)
+                updateNotification("Download failed.")
                 return
             }
         }
 
-        // ডাউনলোড শেষ হলে মডেল লোড করবে
         try {
             updateNotification("Loading Model...")
             model = Model(modelDir.absolutePath)
@@ -105,7 +93,6 @@ class VoiceService : Service() {
         } catch (e: Exception) {
             e.printStackTrace()
             updateNotification("Failed to load model.")
-            sendMicState(false)
         }
     }
 
@@ -132,16 +119,19 @@ class VoiceService : Service() {
 
         val recognizer = Recognizer(model, 16000.0f)
         speechService = SpeechService(recognizer, 16000.0f)
-        
         updateNotification("Listening for 'Max'...")
 
-        // Vosk-এর জন্য সঠিক লিসেনার অবজেক্ট তৈরি করা হলো
         val listener = object : RecognitionListener {
             override fun onPartialResult(hypothesis: String?) {
                 if (hypothesis == null) return
                 val json = JSONObject(hypothesis)
                 if (json.has("partial")) {
                     val text = json.getString("partial").lowercase(Locale.getDefault())
+                    // স্ক্রিনে দেখাবে Vosk কী শুনছে
+                    val heardIntent = Intent("MAX_HEARD_TEXT")
+                    heardIntent.putExtra("text", text)
+                    sendBroadcast(heardIntent)
+                    
                     if (text.contains("max")) {
                         sendMicState(true)
                     }
@@ -153,6 +143,11 @@ class VoiceService : Service() {
                 val json = JSONObject(hypothesis)
                 if (json.has("text")) {
                     val text = json.getString("text").lowercase(Locale.getDefault())
+                    
+                    val heardIntent = Intent("MAX_HEARD_TEXT")
+                    heardIntent.putExtra("text", text)
+                    sendBroadcast(heardIntent)
+
                     if (text.contains("max")) {
                         val command = text.substringAfter("max").trim()
                         if (command.isNotEmpty()) {
@@ -162,21 +157,12 @@ class VoiceService : Service() {
                         }
                     }
                 }
-                sendMicState(false)
+                // এখানে sendMicState(false) দেব না, যাতে UI 'PROCESSING' এ আটকে না থাকে
             }
 
-            override fun onFinalResult(hypothesis: String?) {
-                // আমরা onResult ব্যবহার করছি, তাই এটি খালি রাখা হলো
-            }
-
-            override fun onError(exception: Exception?) {
-                exception?.printStackTrace()
-                sendMicState(false)
-            }
-
-            override fun onTimeout() {
-                sendMicState(false)
-            }
+            override fun onFinalResult(hypothesis: String?) {}
+            override fun onError(exception: Exception?) { exception?.printStackTrace() }
+            override fun onTimeout() {}
         }
 
         speechService?.startListening(listener)
